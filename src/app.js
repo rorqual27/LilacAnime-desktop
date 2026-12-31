@@ -724,12 +724,13 @@ function preferAiSubtitle(on){const key=seriesKey();if(!key)return;const all=aiS
 function seriesPicks(){try{return JSON.parse(localStorage.getItem('seriesSubtitlePick')||'{}')||{}}catch{return {}}}
 const seriesPick=()=>seriesPicks()[seriesKey()]||{};
 function rememberSeriesPick(change){const key=seriesKey();if(!key)return;const all=seriesPicks();all[key]={...all[key],...change,at:Date.now()};try{localStorage.setItem('seriesSubtitlePick',JSON.stringify(all))}catch{}}
+function clearLocalSubtitlePick(){currentPlaybackContext.localSubtitlePath='';currentPlaybackContext.localSubtitleEpisode=null;rememberSeriesPick({localSubtitlePath:'',localSubtitleEpisode:null})}
 const engineSide=result=>result.engine==='로컬 AI'?'local':'cloud';
 // Android SubtitleStore parity: subtitles are remembered per episode and source.
 function subtitleStoreKey(){const episode=currentPlaybackContext.episode;return episode?episodeRef(episode):''}
-async function rememberSubtitle(subtitle){const key=subtitleStoreKey();if(!key)return;try{await window.lilac.saveSubtitle(key,{source:subtitle.source,label:subtitle.label,path:subtitle.path,assPath:subtitle.assPath||null,fonts:subtitle.fonts||[],from:subtitle.from||null,fromName:subtitle.fromName||''})}catch{}renderSubtitleSheet()}
+async function rememberSubtitle(subtitle){const key=subtitleStoreKey();if(!key)return;try{await window.lilac.saveSubtitle(key,{source:subtitle.source,label:subtitle.label,path:subtitle.path,assPath:subtitle.assPath||null,fonts:subtitle.fonts||[],from:subtitle.from||null,fromName:subtitle.fromName||'',originalPath:subtitle.originalPath||''})}catch{}renderSubtitleSheet()}
 // A saved Re:Anime / Miruro track is matched to its track by name ("Re:Anime English (Dialogue) 자막"), so the list marks it and 번역 knows it.
-function applySavedSubtitle(entry){if(entry.source==='jimaku')return applySavedJimaku(entry);if(entry.source==='reanime'){const track=(currentPlaybackContext.subtitleTracks||[]).find(item=>entry.label===`${trackLabel(item)} ${item.label} 자막`);if(track)currentPlaybackContext.selectedSubtitleTrack=track.url}currentSubtitlePath=entry.path;attachSubtitle(entry.url,entry.label,{path:entry.path,assUrl:entry.assUrl,assPath:entry.assPath,fonts:entry.fonts,source:entry.source,from:entry.from||null,fromName:entry.fromName||'',saved:true})}
+function applySavedSubtitle(entry){if(entry.source==='jimaku')return applySavedJimaku(entry);if(entry.source==='reanime'){const track=(currentPlaybackContext.subtitleTracks||[]).find(item=>entry.label===`${trackLabel(item)} ${item.label} 자막`);if(track)currentPlaybackContext.selectedSubtitleTrack=track.url}if(entry.source==='user'){const localPath=entry.originalPath||seriesPick().localSubtitlePath||'';if(localPath){currentPlaybackContext.localSubtitlePath=localPath;currentPlaybackContext.localSubtitleEpisode=episodeNumberOf(currentPlaybackContext.episode)}}currentSubtitlePath=entry.path;attachSubtitle(entry.url,entry.label,{path:entry.path,assUrl:entry.assUrl,assPath:entry.assPath,fonts:entry.fonts,source:entry.source,from:entry.from||null,fromName:entry.fromName||'',originalPath:entry.originalPath||'',saved:true})}
 // The subtitle sheet: the chip of the source on screen is lit (a machine translation lights AI 번역), the list of the
 // source picked last opens under the chips (Re:Anime / Miruro tracks, Jimaku files, Anissia makers; else the one of the
 // subtitle on screen), and one 번역 row is shown while a Japanese or English subtitle is on (or a translation runs).
@@ -776,7 +777,7 @@ async function offerKoreanSubtitle(title,episode,requestId,current){
   const name=communityLabel(found.source,found.result).replace(/ 자막$/,'');
   const box=$('#subtitleOffer');$('#subtitleOfferText').textContent=`한국어 자막(${name})을 찾았어요. 바꿀까요?`;
   box.classList.remove('hidden');clearTimeout(offerKoreanSubtitle.timer);offerKoreanSubtitle.timer=setTimeout(()=>box.classList.add('hidden'),20000);
-  $('#subtitleOfferApply').textContent='바꾸기';$('#subtitleOfferDismiss').textContent='그대로';$('#subtitleOfferDismiss').classList.remove('hidden');$('#subtitleOfferApply').onclick=()=>{box.classList.add('hidden');if(requestId===playbackRequestId){currentPlaybackContext.manualSubtitle=true;currentPlaybackContext.localSubtitlePath='';preferAiSubtitle(false);attachOnlineSubtitle(found)}};
+  $('#subtitleOfferApply').textContent='바꾸기';$('#subtitleOfferDismiss').textContent='그대로';$('#subtitleOfferDismiss').classList.remove('hidden');$('#subtitleOfferApply').onclick=()=>{box.classList.add('hidden');if(requestId===playbackRequestId){currentPlaybackContext.manualSubtitle=true;clearLocalSubtitlePick();preferAiSubtitle(false);attachOnlineSubtitle(found)}};
   $('#subtitleOfferDismiss').onclick=()=>box.classList.add('hidden');
 }
 // 자막 싱크 맞추기: ffsubsync (in the main process) matches the subtitle on screen to the episode's audio and gives a
@@ -908,21 +909,34 @@ for(const id of ['prepareNextVideo','prepareNextSubtitle','prepareNextTranslatio
 async function ensureSubtitle(stream,title,episode,{skipSaved=false}={}){
   const requestId=playbackRequestId,preferred=localStorage.getItem('subtitleSource')||'reanime',key=subtitleStoreKey();
   $('#subtitleOffer').classList.add('hidden');
+  const saved=key&&!skipSaved?await window.lilac.savedSubtitles(key).catch(()=>[]):[];if(requestId!==playbackRequestId)return false;
   let localSubtitleMissing=false;
-  if(!skipSaved&&currentPlaybackContext.localSubtitlePath&&window.lilac?.findNextLocalSubtitle){
-    const nextLocal=await window.lilac.findNextLocalSubtitle({basePath:currentPlaybackContext.localSubtitlePath,fromEpisode:currentPlaybackContext.localSubtitleEpisode??null,targetEpisode:episode}).catch(()=>null);
-    if(requestId!==playbackRequestId)return false;
-    if(nextLocal){
-      currentPlaybackContext.manualSubtitle=true;
-      currentPlaybackContext.localSubtitlePath=nextLocal.originalPath||currentPlaybackContext.localSubtitlePath;
-      currentPlaybackContext.localSubtitleEpisode=episode;
-      currentSubtitlePath=nextLocal.path;
-      attachSubtitle(nextLocal.url,'사용자 자막',{path:nextLocal.path,assUrl:nextLocal.assUrl,assPath:nextLocal.assPath,fonts:nextLocal.fonts,source:'user',notice:`다음 화 자막 파일을 자동으로 연결했어요 (${nextLocal.fileName||'사용자 자막'})`});
+  const savedUser=saved.find(entry=>entry.source==='user');
+  const seriesLocalPick=typeof seriesPick==='function'?seriesPick():{};
+  const localSubPath=currentPlaybackContext.localSubtitlePath||seriesLocalPick.localSubtitlePath||'';
+  const localSubEp=currentPlaybackContext.localSubtitleEpisode??seriesLocalPick.localSubtitleEpisode??null;
+  if(!skipSaved&&localSubPath){
+    if(savedUser&&saved[0]?.source==='user'&&(!currentPlaybackContext.localSubtitlePath||localSubEp===episode)){
+      if(typeof preferAiSubtitle==='function')preferAiSubtitle(false);
+      await applySavedSubtitle(savedUser);
       return true;
     }
-    localSubtitleMissing=true;
+     if(localSubEp!==episode&&window.lilac?.findNextLocalSubtitle){
+      const nextLocal=await window.lilac.findNextLocalSubtitle({basePath:localSubPath,fromEpisode:localSubEp,targetEpisode:episode}).catch(()=>null);
+      if(requestId!==playbackRequestId)return false;
+      if(nextLocal){
+        if(typeof preferAiSubtitle==='function')preferAiSubtitle(false);
+        currentPlaybackContext.manualSubtitle=true;
+        currentPlaybackContext.localSubtitlePath=nextLocal.originalPath||localSubPath;
+        currentPlaybackContext.localSubtitleEpisode=episode;
+        if(typeof rememberSeriesPick==='function')rememberSeriesPick({localSubtitlePath:currentPlaybackContext.localSubtitlePath,localSubtitleEpisode:episode});
+        currentSubtitlePath=nextLocal.path;
+        attachSubtitle(nextLocal.url,'사용자 자막',{path:nextLocal.path,assUrl:nextLocal.assUrl,assPath:nextLocal.assPath,fonts:nextLocal.fonts,source:'user',originalPath:nextLocal.originalPath||'',notice:`다음 화 자막 파일을 자동으로 연결했어요 (${nextLocal.fileName||'사용자 자막'})`});
+        return true;
+      }
+      localSubtitleMissing=true;
+    }
   }
-  const saved=key&&!skipSaved?await window.lilac.savedSubtitles(key).catch(()=>[]):[];if(requestId!==playbackRequestId)return false;
   // 애니24: the Korean subtitle is in the picture, so nothing is put over it, searched or translated (a subtitle picked by
   // hand still goes on; the next episode is not translated ahead). A raw video whose player puts the subtitle over it
   // from a file has that file, applied below as the site's own Korean subtitle (as 링크애니's).
@@ -1201,6 +1215,7 @@ async function runTranslation({file,name,button,provider,manual=false,fresh=fals
     // meanwhile by the same side (see prepareNextEpisode).
     // Pressed with a Korean subtitle there: the series goes on in machine translation.
     if(manual&&(currentPlaybackContext.koreanFound||currentPlaybackContext.siteKorean))preferAiSubtitle(true);
+    console.log('prep-next',{engine:result.engine,cloud:translationSettings?.prepareNextCloud,manual,siteKorean:currentPlaybackContext.siteKorean,prefersAi:prefersAiSubtitle(),flag:playerFlag('prepareNextTranslation'),next:typeof siblingEpisode==='function'?!!siblingEpisode(1):null});
     if((result.engine==='로컬 AI'||translationSettings?.prepareNextCloud)&&(manual||!currentPlaybackContext.siteKorean||prefersAiSubtitle()))prepareNextEpisode(engineSide(result));
     if(result.fallbackNote)toast(`${result.fallbackNote}${result.fallbackReason?`: ${result.fallbackReason}`:'.'}`);
     if(result.failed)toast(`${result.failed}줄은 번역하지 못해 원문으로 남겼습니다.`);
@@ -1261,7 +1276,7 @@ async function applyJimaku(file,manual=false,askedProvider=null){
   const context=currentPlaybackContext,requestId=playbackRequestId,episode=Number($('#skipEpisode').value)||Number(context.episode?.number)||1;$('#subtitleState').textContent='Jimaku 자막을 받는 중...';
   try{
     const result=await window.lilac.jimakuDownload(file,subtitleSearchAnime(),episode);if(requestId!==playbackRequestId)return;
-    context.jimakuFile=file.url;context.jimakuSubtitle={path:result.path,name:file.name};context.selectedSubtitleTrack=null;currentSubtitlePath=result.path;if(manual){context.localSubtitlePath='';rememberSeriesPick({jimaku:file.name})}
+    context.jimakuFile=file.url;context.jimakuSubtitle={path:result.path,name:file.name};context.selectedSubtitleTrack=null;currentSubtitlePath=result.path;if(manual){clearLocalSubtitlePick();rememberSeriesPick({jimaku:file.name})}
     const provider=askedProvider||await jimakuAutoProvider();if(requestId!==playbackRequestId)return false;
     attachSubtitle(result.url,'Jimaku 자막',{path:result.path,assUrl:result.assUrl,assPath:result.assPath,fonts:result.fonts,source:'jimaku',notice:provider?JIMAKU_TRANSLATING:''});renderJimaku();renderSubtitleTracks();
     if(provider)translateJimaku(provider,manual);
@@ -1336,7 +1351,7 @@ window.lilac.onTranslateProgress(({id,done,total,status,lines})=>{
 // auto: put on by 자막 자동 번역 (to be translated), so the source the user prefers stays as it was.
 async function selectSubtitleTrack(track,{auto=false,notice=''}={}){
   const requestId=playbackRequestId;$('#subtitleState').textContent=`${track.label} 자막을 불러오는 중...`;
-  try{const file=await trackFile(track);if(requestId!==playbackRequestId)return false;if(!auto){currentPlaybackContext.manualSubtitle=true;currentPlaybackContext.localSubtitlePath=''}if(!auto&&isKoreanTrack(track))preferAiSubtitle(false);currentPlaybackContext.selectedSubtitleTrack=track.url;currentSubtitlePath=file.path;if(!auto){localStorage.setItem('subtitleSource','reanime');$('#subtitleSource').value='reanime';syncSettingChoices()}renderSubtitleTracks();attachSubtitle(file.url,`${trackLabel(track)} ${track.label} 자막`,{path:file.path,assUrl:file.assUrl,assPath:file.assPath,fonts:file.fonts,source:'reanime',notice});return true}
+  try{const file=await trackFile(track);if(requestId!==playbackRequestId)return false;if(!auto){currentPlaybackContext.manualSubtitle=true;clearLocalSubtitlePick()}if(!auto&&isKoreanTrack(track))preferAiSubtitle(false);currentPlaybackContext.selectedSubtitleTrack=track.url;currentSubtitlePath=file.path;if(!auto){localStorage.setItem('subtitleSource','reanime');$('#subtitleSource').value='reanime';syncSettingChoices()}renderSubtitleTracks();attachSubtitle(file.url,`${trackLabel(track)} ${track.label} 자막`,{path:file.path,assUrl:file.assUrl,assPath:file.assPath,fonts:file.fonts,source:'reanime',notice});return true}
   catch(e){$('#subtitleState').textContent='자막을 불러오지 못했습니다.';toast(`자막을 불러오지 못했습니다: ${e.message}`);return false}
 }
 function formatTime(value){if(!Number.isFinite(value))return '00:00';const seconds=Math.max(0,Math.floor(value)),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:`${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`}
@@ -1497,8 +1512,8 @@ $('#globalSearch').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch(e.
 applyTheme(localStorage.getItem('theme')||'dark');
 
 $('#openVideo').onclick=async()=>{const src=await window.lilac.chooseVideo();if(src)play(src,decodeURIComponent(src.split('/').pop()))};$('#playUrl').onclick=()=>{const url=$('#streamUrl').value.trim();if(/^https?:\/\//i.test(url))play(url,'직접 스트림');else toast('올바른 https 영상 주소를 입력하세요.')};
-$('#openSubtitle').onclick=async()=>{const file=await window.lilac.chooseSubtitleDetails();if(!file)return;currentPlaybackContext.manualSubtitle=true;currentPlaybackContext.localSubtitlePath=file.originalPath||'';currentPlaybackContext.localSubtitleEpisode=episodeNumberOf(currentPlaybackContext.episode);currentSubtitlePath=file.path;attachSubtitle(file.url,'사용자 자막',{path:file.path,assUrl:file.assUrl,assPath:file.assPath,fonts:file.fonts,source:'user'})};
-$('#findSubtitle').onclick=async()=>{const title=$('#skipTitle').value.trim(),episode=Number($('#skipEpisode').value)||1;if(!title){toast('작품명을 확인하지 못했습니다.');return;}preferAiSubtitle(false);currentPlaybackContext.localSubtitlePath='';$('#downloadStatus').textContent='온라인 자막을 찾는 중...';currentPlaybackContext.selectedSubtitleTrack=null;renderSubtitleTracks();onlineSubtitleSearch=null;const found=await ensureSubtitle(null,title,episode,{skipSaved:true});$('#downloadStatus').textContent=found?'자막 적용 완료':'자막을 찾지 못했습니다.'};
+$('#openSubtitle').onclick=async()=>{const file=await window.lilac.chooseSubtitleDetails();if(!file)return;preferAiSubtitle(false);currentPlaybackContext.manualSubtitle=true;currentPlaybackContext.localSubtitlePath=file.originalPath||'';currentPlaybackContext.localSubtitleEpisode=episodeNumberOf(currentPlaybackContext.episode);rememberSeriesPick({localSubtitlePath:currentPlaybackContext.localSubtitlePath,localSubtitleEpisode:currentPlaybackContext.localSubtitleEpisode});currentSubtitlePath=file.path;attachSubtitle(file.url,'사용자 자막',{path:file.path,assUrl:file.assUrl,assPath:file.assPath,fonts:file.fonts,source:'user',originalPath:file.originalPath||''})};
+$('#findSubtitle').onclick=async()=>{const title=$('#skipTitle').value.trim(),episode=Number($('#skipEpisode').value)||1;if(!title){toast('작품명을 확인하지 못했습니다.');return;}preferAiSubtitle(false);clearLocalSubtitlePick();$('#downloadStatus').textContent='온라인 자막을 찾는 중...';currentPlaybackContext.selectedSubtitleTrack=null;renderSubtitleTracks();onlineSubtitleSearch=null;const found=await ensureSubtitle(null,title,episode,{skipSaved:true});$('#downloadStatus').textContent=found?'자막 적용 완료':'자막을 찾지 못했습니다.'};
 $('#miniPlayer').onclick=()=>togglePictureInPicture();
 $('#screenshotPlayer').onclick=()=>{takeScreenshot();showPlayerControls()};
 $('#togglePlayer').onclick=()=>{$('#video').paused?$('#video').play():$('#video').pause()};

@@ -257,12 +257,12 @@ async function switchSubtitleSource(source) {
   // Jimaku is picked by hand per episode (a list of files), so it is not kept as the default source.
   if (source === 'jimaku') { openJimaku(); return; }
   // Whisper: the episode's speech recognized on this PC (src/whisper.js); pressed while it runs, it stops.
-  if (source === 'whisper') { currentPlaybackContext.sheetSource = null; startWhisper(true); return; }
+  if (source === 'whisper') { currentPlaybackContext.sheetSource = null; if (typeof clearLocalSubtitlePick === 'function') clearLocalSubtitlePick(); startWhisper(true); return; }
   // AI 번역: the episode's machine translation, else one made now from the best source (Jimaku, then the site's Japanese
   // and English tracks), with the side 자막 자동 번역 picks or whichever is set up; the series goes on in it. Not kept as
   // the default source (each episode's translation is looked for first anyway).
   if (source === 'ai') {
-    currentPlaybackContext.localSubtitlePath = '';
+    if (typeof clearLocalSubtitlePick === 'function') clearLocalSubtitlePick(); else currentPlaybackContext.localSubtitlePath = '';
     const key = subtitleStoreKey(), requestId = playbackRequestId; currentPlaybackContext.sheetSource = null; pressSubtitleSource('ai'); preferAiSubtitle(true); renderSubtitleSheet();
     const translated = (key ? await window.lilac.savedSubtitles(key).catch(() => []) : []).find(item => item.source === 'gemini');
     if (translated) { applySavedSubtitle(translated); return; }
@@ -273,7 +273,7 @@ async function switchSubtitleSource(source) {
     return;
   }
   // The list of a source with several to pick from opens under the chips.
-  if (source !== 'user') currentPlaybackContext.localSubtitlePath = '';
+     if (source !== 'user') { if (typeof clearLocalSubtitlePick === 'function') clearLocalSubtitlePick(); else currentPlaybackContext.localSubtitlePath = ''; }
   currentPlaybackContext.sheetSource = ['reanime', 'anissia'].includes(source) ? source : null; pressSubtitleSource(source); renderSubtitleSheet();
   if (KOREAN_SOURCES.includes(source)) preferAiSubtitle(false); // back to a Korean subtitle (see prefersAiSubtitle)
   localStorage.setItem('subtitleSource', source);

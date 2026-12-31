@@ -40,7 +40,7 @@ class SubtitleStore {
     // back only while the file is still there).
     const engine = item => String(item.label || '').split(' 번역')[0];
     const list = (this.data[key] || []).filter(item => !(item.source === source && (item.path === entry.path || (source === 'gemini' && engine(item) === engine(entry)))));
-    const saved = { id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, source, label: String(entry.label || source), path: entry.path, assPath: entry.assPath || null, fonts: Array.isArray(entry.fonts) ? entry.fonts : [], saved: Date.now(), converter: 2, ...(entry.from ? { from: String(entry.from), fromName: String(entry.fromName || '') } : {}) };
+    const saved = { id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, source, label: String(entry.label || source), path: entry.path, assPath: entry.assPath || null, fonts: Array.isArray(entry.fonts) ? entry.fonts : [], saved: Date.now(), converter: 2, ...(entry.from ? { from: String(entry.from), fromName: String(entry.fromName || '') } : {}), ...(entry.originalPath ? { originalPath: String(entry.originalPath) } : {}) };
     // behind: made in the background beside the subtitle on screen, so it does not come first when the episode opens.
     this.data[key] = (entry.behind ? [...list.slice(0, 19), saved] : [saved, ...list]).slice(0, 20);
     this.write();
